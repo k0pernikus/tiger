@@ -1,0 +1,56 @@
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+
+min_hk_version = "2.14.0"
+
+local function uv(argv: List<String>): List<String> =
+  List("uv", "run", "--python", "3.15", "--frozen") + argv
+
+local function reads(args: List<String>): CommandSpec = new CommandSpec {
+  command = new Command { argv = args }
+  effect = "read"
+}
+
+local function writes(args: List<String>): CommandSpec = new CommandSpec {
+  command = new Command { argv = args }
+  effect = "write"
+}
+
+local pythonSources = List("**/*.py")
+local pythonProject = List("**/*.py", "pyproject.toml", "uv.lock")
+
+local releaseScripts = new Step { dir = ".github/release" }
+
+steps {
+  ["actionlint"] = Builtins.actionlint
+  ["zizmor"] = Builtins.zizmor
+  ["pinact"] = Builtins.pinact
+  ["pkl-format"] = Builtins.pkl_format
+  ["ruff"] = (releaseScripts) {
+    glob = pythonSources
+    check = reads(uv(List("ruff", "check", "{{files}}")))
+    fix = writes(uv(List("ruff", "check", "--fix", "{{files}}")))
+  }
+  ["ruff-format"] = (releaseScripts) {
+    glob = pythonSources
+    check = reads(uv(List("ruff", "format", "--check", "{{files}}")))
+    fix = writes(uv(List("ruff", "format", "{{files}}")))
+  }
+  ["ty"] = (releaseScripts) {
+    glob = pythonProject
+    check = reads(uv(List("ty", "check")))
+  }
+  ["pytest"] = (releaseScripts) {
+    glob = pythonProject
+    check = reads(uv(List("pytest")))
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+  }
+  ["pre-push"] {}
+}

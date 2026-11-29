@@ -1,0 +1,11 @@
+[settings]
+lockfile = true
+
+[tools]
+actionlint = "latest"
+zizmor = "latest"
+pinact = "latest"
+shellcheck = "latest"
+hk = "latest"
+pkl = "latest"
+uv = "latest"
