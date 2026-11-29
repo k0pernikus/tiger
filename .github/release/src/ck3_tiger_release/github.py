@@ -1,0 +1,72 @@
+import json
+from http import HTTPStatus
+from http.client import HTTPSConnection
+
+from ck3_tiger_release.source import Head
+
+API_HOST = "api.github.com"
+
+
+class UnexpectedResponseError(Exception):
+    def __init__(self, path: str, status: int, body: object) -> None:
+        super().__init__(f"GET {path} answered {status}: {body!r}")
+
+
+def _get(path: str, token: str) -> tuple[int, object]:
+    connection = HTTPSConnection(API_HOST)
+    try:
+        connection.request(
+            "GET",
+            path,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "User-Agent": "ck3-tiger-release",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        response = connection.getresponse()
+        return response.status, json.load(response)
+    finally:
+        connection.close()
+
+
+def _get_ok(path: str, token: str) -> object:
+    status, body = _get(path, token)
+    if status != HTTPStatus.OK:
+        raise UnexpectedResponseError(path, status, body)
+    return body
+
+
+def _head(path: str, ref: object) -> Head:
+    match ref:
+        case {"ref": str(name), "object": {"sha": str(sha)}}:
+            return Head(branch=name.removeprefix("refs/heads/"), sha=sha)
+        case _:
+            raise UnexpectedResponseError(path, HTTPStatus.OK, ref)
+
+
+def ck3_branch_heads(repo: str, token: str) -> list[Head]:
+    path = f"/repos/{repo}/git/matching-refs/heads/adapt/ck3-"
+    match _get_ok(path, token):
+        case list(refs):
+            return [_head(path, ref) for ref in refs]
+        case body:
+            raise UnexpectedResponseError(path, HTTPStatus.OK, body)
+
+
+def branch_head(repo: str, branch: str, token: str) -> Head:
+    path = f"/repos/{repo}/git/ref/heads/{branch}"
+    return _head(path, _get_ok(path, token))
+
+
+def release_exists(repo: str, tag: str, token: str) -> bool:
+    path = f"/repos/{repo}/releases/tags/{tag}"
+    status, body = _get(path, token)
+    match status:
+        case HTTPStatus.OK:
+            return True
+        case HTTPStatus.NOT_FOUND:
+            return False
+        case _:
+            raise UnexpectedResponseError(path, status, body)

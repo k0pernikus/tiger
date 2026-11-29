@@ -1,0 +1,21 @@
+[project]
+name = "ck3-tiger-release"
+version = "0.1.0"
+description = "Resolve which pharaox/tiger commit to build and release as ck3-tiger"
+requires-python = ">=3.15"
+dependencies = []
+
+[project.scripts]
+resolve-source = "ck3_tiger_release.resolve:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff", "ty"]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+addopts = ["--strict-markers"]
+markers = ["unit: pure logic in isolation"]
+testpaths = ["tests"]

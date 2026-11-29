@@ -30,36 +30,24 @@ jobs:
       tag: ${{ steps.source.outputs.tag }}
       released: ${{ steps.source.outputs.released }}
     steps:
-      - name: Resolve branch, commit, tag and whether it is released
+      - name: Check out the release scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/release
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          working-directory: .github/release
+          enable-cache: true
+          cache-python: true
+
+      - name: Resolve the newest branch head and its release tag
         id: source
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_BRANCH: ${{ inputs.branch }}
-        run: |
-          set -euo pipefail
-          branch="$REQUESTED_BRANCH"
-          if [[ -z "$branch" ]]; then
-            branch="$(gh api "repos/$SOURCE_REPO/branches?per_page=100" --jq '[.[].name | select(startswith("adapt/ck3-"))] | sort_by(ltrimstr("adapt/ck3-") | split(".") | map(tonumber)) | last // empty')"
-          fi
-          if [[ -z "$branch" ]]; then
-            echo "::error::$SOURCE_REPO has no adapt/ck3-* branch"
-            exit 1
-          fi
-          sha="$(gh api "repos/$SOURCE_REPO/commits?sha=$branch&per_page=1" --jq '.[0].sha')"
-          tag="${branch#adapt/}-${sha:0:7}"
-          released="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName | jq --arg tag "$tag" 'any(.[]; .tagName == $tag)')"
-          {
-            echo "branch=$branch"
-            echo "sha=$sha"
-            echo "tag=$tag"
-            echo "released=$released"
-          } >> "$GITHUB_OUTPUT"
-          {
-            echo "| Branch | Commit | Tag | Already released |"
-            echo "| --- | --- | --- | --- |"
-            echo "| \`$branch\` | \`$sha\` | \`$tag\` | $released |"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: uv run --python 3.15 --directory "$GITHUB_WORKSPACE/.github/release" --frozen --no-dev resolve-source
 
   build:
     name: Build for ${{ matrix.platform }}
@@ -78,6 +66,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       PKG: ck3-tiger-${{ matrix.platform }}-${{ needs.resolve.outputs.tag }}
+      SOURCE: tiger-source-${{ needs.resolve.outputs.tag }}
     steps:
       - name: Check out the source commit
         uses: actions/checkout@v7
@@ -106,7 +95,6 @@ jobs:
 
       - name: Archive as tar.gz
         if: matrix.platform == 'linux'
-        shell: bash
         run: tar --create --gzip --file "$PKG.tar.gz" "$PKG"
 
       - name: Archive as zip
@@ -121,44 +109,39 @@ jobs:
           path: ${{ env.PKG }}.*
           if-no-files-found: error
 
+      - name: Archive the source
+        if: matrix.platform == 'linux'
+        run: git archive --format=tar.gz --prefix="$SOURCE/" --output="$SOURCE.tar.gz" HEAD
+
+      - name: Upload the source archive
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tiger-source
+          path: ${{ env.SOURCE }}.tar.gz
+          if-no-files-found: error
+
   release:
     name: Publish the release
     needs: [resolve, build]
     runs-on: ubuntu-latest
     env:
+      GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ needs.resolve.outputs.branch }}
       SHA: ${{ needs.resolve.outputs.sha }}
       TAG: ${{ needs.resolve.outputs.tag }}
     steps:
-      - name: Check out this repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-
-      - name: Tag the source commit
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --no-tags "https://github.com/$SOURCE_REPO.git" "$SHA"
-          git tag "$TAG" "$SHA"
-          git push origin "refs/tags/$TAG"
-
       - name: Download the archives
         uses: actions/download-artifact@v8
         with:
-          pattern: ck3-tiger-*
           merge-multiple: true
           path: dist
 
       - name: Create the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release create "$TAG" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --latest \
-            --title "$TAG" \
-            --notes "ck3-tiger built from $SOURCE_REPO branch \`$BRANCH\` at https://github.com/$SOURCE_REPO/commit/$SHA"
+        run: >-
+          gh release create "$TAG" dist/*
+          --repo "$GITHUB_REPOSITORY"
+          --target "$GITHUB_SHA"
+          --latest
+          --title "$TAG"
+          --notes "Built from $SOURCE_REPO branch $BRANCH at https://github.com/$SOURCE_REPO/commit/$SHA, whose source is attached."
