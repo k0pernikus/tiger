@@ -27,6 +27,7 @@ jobs:
     outputs:
       branch: ${{ steps.source.outputs.branch }}
       sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
       tag: ${{ steps.source.outputs.tag }}
       released: ${{ steps.source.outputs.released }}
     steps:
@@ -42,17 +43,67 @@ jobs:
           enable-cache: true
           cache-python: true
 
-      - name: Resolve the newest branch head and its release tag
+      - name: Resolve the newest branch head, its game version and its release tag
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_BRANCH: ${{ inputs.branch }}
         run: uv run --python 3.15 --directory "$GITHUB_WORKSPACE/.github/release" --frozen --no-dev resolve-source
 
-  build:
-    name: Build for ${{ matrix.platform }}-${{ matrix.arch }}
+  prepare:
+    name: Prepare the source
     needs: resolve
     if: needs.resolve.outputs.released == 'false'
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: tiger-source-${{ needs.resolve.outputs.tag }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - name: Check out the source commit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: ${{ env.SOURCE }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          cache: false
+
+      - name: Set the version to the supported game version
+        working-directory: ${{ env.SOURCE }}
+        run: bash update-versions.sh "$VERSION"
+
+      - name: Update the workspace entries in Cargo.lock
+        working-directory: ${{ env.SOURCE }}
+        run: cargo update --workspace
+
+      - name: Verify the version took effect
+        working-directory: ${{ env.SOURCE }}
+        run: |
+          set -euo pipefail
+          pkgid="$(cargo pkgid --package ck3-tiger)"
+          if [[ "$pkgid" != *[#@]"$VERSION" ]]; then
+            echo "::error::ck3-tiger is $pkgid, expected version $VERSION"
+            exit 1
+          fi
+
+      - name: Archive the prepared source
+        run: tar --create --gzip --exclude=.git --file "$SOURCE.tar.gz" "$SOURCE"
+
+      - name: Upload the prepared source
+        uses: actions/upload-artifact@v7
+        with:
+          name: tiger-source
+          path: ${{ env.SOURCE }}.tar.gz
+          if-no-files-found: error
+
+  build:
+    name: Build for ${{ matrix.platform }}-${{ matrix.arch }}
+    needs: [resolve, prepare]
     strategy:
       fail-fast: true
       matrix:
@@ -74,23 +125,27 @@ jobs:
             archive: tar.gz
     runs-on: ${{ matrix.os }}
     env:
-      PKG: ck3-tiger-${{ matrix.platform }}-${{ matrix.arch }}-${{ needs.resolve.outputs.tag }}
       SOURCE: tiger-source-${{ needs.resolve.outputs.tag }}
+      PKG: ck3-tiger-${{ matrix.platform }}-${{ matrix.arch }}-${{ needs.resolve.outputs.tag }}
     steps:
-      - name: Check out the source commit
-        uses: actions/checkout@v7
+      - name: Download the prepared source
+        uses: actions/download-artifact@v8
         with:
-          repository: ${{ env.SOURCE_REPO }}
-          ref: ${{ needs.resolve.outputs.sha }}
-          persist-credentials: false
+          name: tiger-source
+
+      - name: Unpack the prepared source
+        shell: bash
+        run: tar --extract --gzip --file "$SOURCE.tar.gz"
 
       - name: Install the Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: stable
           build-warnings: warn
+          cache-workspaces: ${{ env.SOURCE }} -> target
 
       - name: Build ck3-tiger
+        working-directory: ${{ env.SOURCE }}
         run: cargo build --release --locked --package ck3-tiger
 
       - name: Collect the package files
@@ -100,7 +155,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$PKG"
-          cp README.md filter.md annotations.md TODO.md CONTRIBUTORS.md LICENSE ck3-tiger.conf "target/release/ck3-tiger$EXE" "target/release/ck3-tiger-auto$EXE" "$PKG/"
+          cp "$SOURCE"/{README.md,filter.md,annotations.md,TODO.md,CONTRIBUTORS.md,LICENSE,ck3-tiger.conf} "$SOURCE/target/release/ck3-tiger$EXE" "$SOURCE/target/release/ck3-tiger-auto$EXE" "$PKG/"
 
       - name: Archive as tar.gz
         if: matrix.archive == 'tar.gz'
@@ -118,18 +173,6 @@ jobs:
           path: ${{ env.PKG }}.*
           if-no-files-found: error
 
-      - name: Archive the source
-        if: matrix.platform == 'linux'
-        run: git archive --format=tar.gz --prefix="$SOURCE/" --output="$SOURCE.tar.gz" HEAD
-
-      - name: Upload the source archive
-        if: matrix.platform == 'linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: tiger-source
-          path: ${{ env.SOURCE }}.tar.gz
-          if-no-files-found: error
-
   release:
     name: Publish the release
     needs: [resolve, build]
@@ -138,6 +181,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ needs.resolve.outputs.branch }}
       SHA: ${{ needs.resolve.outputs.sha }}
+      VERSION: ${{ needs.resolve.outputs.version }}
       TAG: ${{ needs.resolve.outputs.tag }}
     steps:
       - name: Download the archives
@@ -153,4 +197,4 @@ jobs:
           --target "$GITHUB_SHA"
           --latest
           --title "$TAG"
-          --notes "Built from $SOURCE_REPO branch $BRANCH at https://github.com/$SOURCE_REPO/commit/$SHA, whose source is attached."
+          --notes "ck3-tiger $VERSION, built from $SOURCE_REPO branch $BRANCH at https://github.com/$SOURCE_REPO/commit/$SHA with its version set to the CK3 version it supports. The attached source is the exact tree built."
