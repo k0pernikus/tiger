@@ -12,23 +12,36 @@ class UnexpectedResponseError(Exception):
         super().__init__(f"GET {path} answered {status}: {body!r}")
 
 
-def _get(path: str, token: str) -> tuple[int, object]:
+def _request(path: str, token: str, accept: str) -> tuple[int, bytes]:
     connection = HTTPSConnection(API_HOST)
     try:
         connection.request(
             "GET",
             path,
             headers={
-                "Accept": "application/vnd.github+json",
+                "Accept": accept,
                 "Authorization": f"Bearer {token}",
                 "User-Agent": "ck3-tiger-release",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
         response = connection.getresponse()
-        return response.status, json.load(response)
+        return response.status, response.read()
     finally:
         connection.close()
+
+
+def _get(path: str, token: str) -> tuple[int, object]:
+    status, body = _request(path, token, "application/vnd.github+json")
+    return status, json.loads(body)
+
+
+def file_text(repo: str, path: str, sha: str, token: str) -> str:
+    api_path = f"/repos/{repo}/contents/{path}?ref={sha}"
+    status, body = _request(api_path, token, "application/vnd.github.raw+json")
+    if status != HTTPStatus.OK:
+        raise UnexpectedResponseError(api_path, status, body)
+    return body.decode("utf-8")
 
 
 def _get_ok(path: str, token: str) -> object:

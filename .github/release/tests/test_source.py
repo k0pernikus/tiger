@@ -1,6 +1,35 @@
 import pytest
 
-from ck3_tiger_release.source import Head, NoCk3BranchError, newest_ck3_head
+from ck3_tiger_release.source import (
+    Head,
+    NoCk3BranchError,
+    NoSupportedGameVersionError,
+    newest_ck3_head,
+    supported_game_version,
+)
+
+CK3_LIB_RS_1_21 = """use tiger_bin_shared::GameConsts;
+
+pub const GAME_CONSTS: &GameConsts = &GameConsts {
+    name: "Crusader Kings 3",
+    name_short: "CK3",
+    version: "1.21.0 (Florin)",
+    app_id: 1_158_310,
+    signature_file: "game/events/witch_events.txt",
+    paradox_dir: "Crusader Kings III",
+};
+"""
+
+
+@pytest.mark.unit
+def test_supported_game_version_reads_the_game_constants() -> None:
+    assert supported_game_version(CK3_LIB_RS_1_21) == "1.21.0"
+
+
+@pytest.mark.unit
+def test_supported_game_version_raises_without_a_version_line() -> None:
+    with pytest.raises(NoSupportedGameVersionError):
+        supported_game_version('pub const GAME_CONSTS = GameConsts { name: "CK3" };')
 
 
 @pytest.mark.unit

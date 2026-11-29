@@ -3,7 +3,14 @@ import sys
 from pathlib import Path
 
 from ck3_tiger_release import github
-from ck3_tiger_release.source import Head, newest_ck3_head, release_tag
+from ck3_tiger_release.source import (
+    Head,
+    newest_ck3_head,
+    release_tag,
+    supported_game_version,
+)
+
+GAME_CONSTANTS_PATH = "ck3-tiger/src/lib.rs"
 
 
 def _source_head(repo: str, requested_branch: str, token: str) -> Head:
@@ -14,14 +21,17 @@ def _source_head(repo: str, requested_branch: str, token: str) -> Head:
 
 def main() -> None:
     token = os.environ["GH_TOKEN"]
-    head = _source_head(
-        os.environ["SOURCE_REPO"], os.environ["REQUESTED_BRANCH"], token
+    source_repo = os.environ["SOURCE_REPO"]
+    head = _source_head(source_repo, os.environ["REQUESTED_BRANCH"], token)
+    version = supported_game_version(
+        github.file_text(source_repo, GAME_CONSTANTS_PATH, head.sha, token)
     )
     tag = release_tag(head)
     released = github.release_exists(os.environ["GITHUB_REPOSITORY"], tag, token)
     outputs = {
         "branch": head.branch,
         "sha": head.sha,
+        "version": version,
         "tag": tag,
         "released": str(released).lower(),
     }
