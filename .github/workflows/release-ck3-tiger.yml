@@ -1,0 +1,164 @@
+name: Release ck3-tiger from pharaox/tiger
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch of pharaox/tiger to build; empty selects the newest adapt/ck3-* branch
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-ck3-tiger
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPO: pharaox/tiger
+
+jobs:
+  resolve:
+    name: Resolve the source commit
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.source.outputs.branch }}
+      sha: ${{ steps.source.outputs.sha }}
+      tag: ${{ steps.source.outputs.tag }}
+      released: ${{ steps.source.outputs.released }}
+    steps:
+      - name: Resolve branch, commit, tag and whether it is released
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          branch="$REQUESTED_BRANCH"
+          if [[ -z "$branch" ]]; then
+            branch="$(gh api "repos/$SOURCE_REPO/branches?per_page=100" --jq '[.[].name | select(startswith("adapt/ck3-"))] | sort_by(ltrimstr("adapt/ck3-") | split(".") | map(tonumber)) | last // empty')"
+          fi
+          if [[ -z "$branch" ]]; then
+            echo "::error::$SOURCE_REPO has no adapt/ck3-* branch"
+            exit 1
+          fi
+          sha="$(gh api "repos/$SOURCE_REPO/commits?sha=$branch&per_page=1" --jq '.[0].sha')"
+          tag="${branch#adapt/}-${sha:0:7}"
+          released="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName | jq --arg tag "$tag" 'any(.[]; .tagName == $tag)')"
+          {
+            echo "branch=$branch"
+            echo "sha=$sha"
+            echo "tag=$tag"
+            echo "released=$released"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "| Branch | Commit | Tag | Already released |"
+            echo "| --- | --- | --- | --- |"
+            echo "| \`$branch\` | \`$sha\` | \`$tag\` | $released |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build for ${{ matrix.platform }}
+    needs: resolve
+    if: needs.resolve.outputs.released == 'false'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            exe: ""
+          - platform: windows
+            os: windows-latest
+            exe: .exe
+    runs-on: ${{ matrix.os }}
+    env:
+      PKG: ck3-tiger-${{ matrix.platform }}-${{ needs.resolve.outputs.tag }}
+    steps:
+      - name: Check out the source commit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          build-warnings: warn
+
+      - name: Build ck3-tiger
+        run: cargo build --release --locked --package ck3-tiger
+
+      - name: Collect the package files
+        shell: bash
+        env:
+          EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          mkdir "$PKG"
+          cp --preserve=mode,timestamps README.md filter.md annotations.md TODO.md CONTRIBUTORS.md LICENSE ck3-tiger.conf "target/release/ck3-tiger$EXE" "target/release/ck3-tiger-auto$EXE" "$PKG/"
+
+      - name: Archive as tar.gz
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: tar --create --gzip --file "$PKG.tar.gz" "$PKG"
+
+      - name: Archive as zip
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path $env:PKG -DestinationPath "$env:PKG.zip"
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ck3-tiger-${{ matrix.platform }}
+          path: ${{ env.PKG }}.*
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: ${{ needs.resolve.outputs.branch }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Tag the source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "https://github.com/$SOURCE_REPO.git" "$SHA"
+          git tag "$TAG" "$SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Download the archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ck3-tiger-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --latest \
+            --title "$TAG" \
+            --notes "ck3-tiger built from $SOURCE_REPO branch \`$BRANCH\` at https://github.com/$SOURCE_REPO/commit/$SHA"
