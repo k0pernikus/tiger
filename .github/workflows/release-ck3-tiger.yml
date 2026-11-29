@@ -11,7 +11,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-ck3-tiger
@@ -32,12 +32,13 @@ jobs:
       released: ${{ steps.source.outputs.released }}
     steps:
       - name: Check out the release scripts
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/release
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           working-directory: .github/release
           enable-cache: true
@@ -60,7 +61,7 @@ jobs:
       VERSION: ${{ needs.resolve.outputs.version }}
     steps:
       - name: Check out the source commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.SOURCE_REPO }}
           ref: ${{ needs.resolve.outputs.sha }}
@@ -68,7 +69,7 @@ jobs:
           persist-credentials: false
 
       - name: Install the Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v2
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: stable
           cache: false
@@ -95,7 +96,7 @@ jobs:
         run: tar --create --gzip --exclude=.git --file "$SOURCE.tar.gz" "$SOURCE"
 
       - name: Upload the prepared source
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tiger-source
           path: ${{ env.SOURCE }}.tar.gz
@@ -129,7 +130,7 @@ jobs:
       PKG: ck3-tiger-${{ matrix.platform }}-${{ matrix.arch }}-${{ needs.resolve.outputs.tag }}
     steps:
       - name: Download the prepared source
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tiger-source
 
@@ -138,7 +139,7 @@ jobs:
         run: tar --extract --gzip --file "$SOURCE.tar.gz"
 
       - name: Install the Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v2
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: stable
           build-warnings: warn
@@ -167,7 +168,7 @@ jobs:
         run: Compress-Archive -Path $env:PKG -DestinationPath "$env:PKG.zip"
 
       - name: Upload the archive
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ck3-tiger-${{ matrix.platform }}-${{ matrix.arch }}
           path: ${{ env.PKG }}.*
@@ -177,6 +178,8 @@ jobs:
     name: Publish the release
     needs: [resolve, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ needs.resolve.outputs.branch }}
@@ -185,7 +188,7 @@ jobs:
       TAG: ${{ needs.resolve.outputs.tag }}
     steps:
       - name: Download the archives
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
           path: dist
