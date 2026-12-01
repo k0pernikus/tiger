@@ -6,11 +6,21 @@ from ck3_tiger_release import github
 from ck3_tiger_release.source import (
     Head,
     newest_ck3_head,
+    patches_digest,
     release_tag,
     supported_game_version,
 )
 
 GAME_CONSTANTS_PATH = "ck3-tiger/src/lib.rs"
+PATCH_SUFFIX = ".patch"
+
+
+def _read_patches(directory: Path) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes()
+        for path in directory.iterdir()
+        if path.suffix == PATCH_SUFFIX
+    }
 
 
 def _source_head(repo: str, requested_branch: str, token: str) -> Head:
@@ -26,7 +36,8 @@ def main() -> None:
     version = supported_game_version(
         github.file_text(source_repo, GAME_CONSTANTS_PATH, head.sha, token)
     )
-    tag = release_tag(head)
+    patches = _read_patches(Path(os.environ["PATCHES_DIR"]))
+    tag = release_tag(head, patches_digest(patches))
     released = github.release_exists(os.environ["GITHUB_REPOSITORY"], tag, token)
     outputs = {
         "branch": head.branch,
