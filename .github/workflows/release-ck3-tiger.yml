@@ -49,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_BRANCH: ${{ inputs.branch }}
+          PATCHES_DIR: ${{ github.workspace }}/.github/release/patches
         run: uv run --python 3.15 --directory "$GITHUB_WORKSPACE/.github/release" --frozen --no-dev resolve-source
 
   prepare:
@@ -67,6 +68,24 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           path: ${{ env.SOURCE }}
           persist-credentials: false
+
+      - name: Check out the patches
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/release/patches
+          path: release-patches
+          persist-credentials: false
+
+      - name: Apply the patches
+        working-directory: ${{ env.SOURCE }}
+        env:
+          PATCHES_DIR: ${{ github.workspace }}/release-patches/.github/release/patches
+        run: |
+          set -euo pipefail
+          shopt -s failglob
+          for patch in "$PATCHES_DIR"/*.patch; do
+            git apply --3way --verbose "$patch"
+          done
 
       - name: Install the Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
@@ -200,4 +219,4 @@ jobs:
           --target "$GITHUB_SHA"
           --latest
           --title "$TAG"
-          --notes "ck3-tiger $VERSION, built from $SOURCE_REPO branch $BRANCH at https://github.com/$SOURCE_REPO/commit/$SHA with its version set to the CK3 version it supports. The attached source is the exact tree built."
+          --notes "ck3-tiger $VERSION, built from $SOURCE_REPO branch $BRANCH at https://github.com/$SOURCE_REPO/commit/$SHA with its version set to the CK3 version it supports and the patches in $GITHUB_REPOSITORY .github/release/patches applied. The attached source is the exact tree built."

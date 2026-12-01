@@ -1,0 +1,523 @@
+diff --git a/src/ck3/tables/misc.rs b/src/ck3/tables/misc.rs
+index 09d9833d23123bec8d07a80524d39e789885df5e..b72975f19f86c5edabed19dbe2884c0b02aaf936 100644
+--- a/src/ck3/tables/misc.rs
++++ b/src/ck3/tables/misc.rs
+@@ -2,7 +2,10 @@
+ 
+ use std::sync::LazyLock;
+ 
++use crate::data::scripted_tests::ScriptedTestTarget;
+ use crate::helpers::TigerHashMap;
++use crate::item::Item;
++use crate::scopes::Scopes;
+ 
+ pub use tiger_tables::ck3::misc::CUSTOM_RELIGION_LOCAS;
+ 
+@@ -617,6 +620,19 @@ pub const SEXUALITIES: &[&str] = &["heterosexual", "homosexual", "bisexual", "as
+ pub const SUPPORT_TYPES: &[&str] =
+     &["lectern", "tall", "short_pillow", "tall_pillow", "armorstand", "short"];
+ 
++/// The objects a scripted test can point at, in order of precedence: when a test (or one of its
++/// `target` blocks) sets more than one of these fields, the first one in this list wins.
++// LAST UPDATED CK3 VERSION 1.21.0
++// Taken from tests/_tests.info
++pub const SCRIPTED_TEST_TARGETS: &[ScriptedTestTarget] = &[
++    ScriptedTestTarget {
++        field: "character_target",
++        scope: Scopes::Character,
++        item: Item::Character,
++    },
++    ScriptedTestTarget { field: "title_target", scope: Scopes::LandedTitle, item: Item::Title },
++];
++
+ // LAST UPDATED CK3 VERSION 1.21.0
+ // Taken from recent_history description in triggers.log
+ pub const TITLE_HISTORY_TYPES: &[&str] = &[
+diff --git a/src/data/mod.rs b/src/data/mod.rs
+index 2a9f52e4e03cdb88641cbdc7d7f6255c5e68aaad..4dcf4f26e90ff1e8ca4f7955b428db90ab0c3ced 100644
+--- a/src/data/mod.rs
++++ b/src/data/mod.rs
+@@ -49,6 +49,8 @@ pub mod scripted_lists;
+ pub mod scripted_modifiers;
+ #[cfg(any(feature = "ck3", feature = "vic3"))]
+ pub mod scripted_rules;
++#[cfg(feature = "ck3")]
++pub mod scripted_tests;
+ pub mod scripted_triggers;
+ #[cfg(feature = "jomini")]
+ pub mod trigger_localization;
+diff --git a/src/data/scripted_tests.rs b/src/data/scripted_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8f84841a10ad7165399c11246df6745f8aefc8c
+--- /dev/null
++++ b/src/data/scripted_tests.rs
+@@ -0,0 +1,116 @@
++use crate::block::{Block, Field};
++use crate::context::ScopeContext;
++use crate::db::{Db, DbKind};
++use crate::effect::validate_effect;
++use crate::everything::Everything;
++use crate::game::{Game, GameFlags};
++use crate::item::{Item, ItemLoader, LoadAsFile, Recursive};
++use crate::pdxfile::PdxEncoding;
++use crate::scopes::Scopes;
++use crate::token::Token;
++use crate::tooltipped::Tooltipped;
++use crate::trigger::validate_trigger;
++use crate::validator::Validator;
++
++/// A kind of game object that a scripted test can point at.
++#[derive(Clone, Copy, Debug)]
++pub struct ScriptedTestTarget {
++    /// The field that selects the object. Its value is the key of an `item`.
++    pub field: &'static str,
++    /// The scope type of the selected object.
++    pub scope: Scopes,
++    /// The item type that the field's value is looked up in.
++    pub item: Item,
++}
++
++#[derive(Clone, Debug)]
++pub struct ScriptedTest {}
++
++inventory::submit! {
++    ItemLoader::Full(GameFlags::Ck3, Item::ScriptedTest, PdxEncoding::Utf8OptionalBom, ".txt", LoadAsFile::No, Recursive::Yes, ScriptedTest::add)
++}
++
++impl ScriptedTest {
++    pub fn add(db: &mut Db, key: Token, block: Block) {
++        db.add(Item::ScriptedTest, key, block, Box::new(Self {}));
++    }
++}
++
++impl DbKind for ScriptedTest {
++    fn validate(&self, key: &Token, block: &Block, data: &Everything) {
++        let targets = scripted_test_targets();
++        let mut vd = Validator::new(block, data);
++        vd.field_value("name");
++
++        // The root of the test is its own target. A test without one has no root.
++        let root = validate_target_fields(&mut vd, targets).unwrap_or(Scopes::None);
++        let mut sc = ScopeContext::new(root, key);
++
++        // All the `target` blocks are saved before any part of the test runs.
++        vd.multi_field_validated_block("target", |block, data| {
++            validate_target(block, data, &mut sc, targets);
++        });
++
++        // The parts run in the order they are written, in one shared scope context, so that a
++        // scope saved by an effect is available to the parts after it. Temporary scopes only last
++        // for the part that saved them.
++        for part in ["assert", "effect", "expect"] {
++            vd.multi_field(part);
++        }
++        for Field(part, _, bv) in block.iter_fields() {
++            match part.as_str() {
++                "assert" | "expect" => {
++                    if let Some(block) = bv.expect_block() {
++                        sc.wipe_temporaries();
++                        validate_trigger(block, data, &mut sc, Tooltipped::No);
++                    }
++                }
++                "effect" => {
++                    if let Some(block) = bv.expect_block() {
++                        sc.wipe_temporaries();
++                        validate_effect(block, data, &mut sc, Tooltipped::No);
++                    }
++                }
++                _ => (),
++            }
++        }
++    }
++}
++
++/// Validate the fields in `vd`'s block that select a game object.
++/// Returns the scope type of the selected object, or `None` if the block selects nothing.
++/// If the block selects more than one, the first of `targets` takes precedence.
++fn validate_target_fields(vd: &mut Validator, targets: &[ScriptedTestTarget]) -> Option<Scopes> {
++    let mut selected = None;
++    for target in targets {
++        if vd.field_item(target.field, target.item) {
++            selected = selected.or(Some(target.scope));
++        }
++    }
++    selected
++}
++
++/// Validate one `target` block and add the scope it saves to `sc`.
++fn validate_target(
++    block: &Block,
++    data: &Everything,
++    sc: &mut ScopeContext,
++    targets: &[ScriptedTestTarget],
++) {
++    let mut vd = Validator::new(block, data);
++    vd.req_field("flag");
++    let scope = validate_target_fields(&mut vd, targets).unwrap_or_else(Scopes::non_primitive);
++    if let Some(flag) = vd.field_value("flag") {
++        sc.define_name(flag.as_str(), scope, flag);
++    }
++}
++
++/// The game-specific list of objects that a scripted test can point at.
++fn scripted_test_targets() -> &'static [ScriptedTestTarget] {
++    match Game::game() {
++        #[cfg(feature = "ck3")]
++        Game::Ck3 => crate::ck3::tables::misc::SCRIPTED_TEST_TARGETS,
++        #[allow(unreachable_patterns)]
++        _ => unreachable!(),
++    }
++}
+diff --git a/tests/files/mod4/common/landed_titles/test_titles.txt b/tests/files/mod4/common/landed_titles/test_titles.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..68728d117e6ed701082e86ee952af09c136f4717
+--- /dev/null
++++ b/tests/files/mod4/common/landed_titles/test_titles.txt
+@@ -0,0 +1,3 @@
++﻿k_testland = {
++	color = { 10 20 30 }
++}
+diff --git a/tests/files/mod4/history/characters/test_characters.txt b/tests/files/mod4/history/characters/test_characters.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..319cf7197c5932e503d20c60dfc8b81a45c1268d
+--- /dev/null
++++ b/tests/files/mod4/history/characters/test_characters.txt
+@@ -0,0 +1,3 @@
++﻿1001 = {
++	name = Testy
++}
+diff --git a/tests/files/mod4/tests/invalid_tests.txt b/tests/files/mod4/tests/invalid_tests.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9161864884532c5d36048dd7976c27b0476d9316
+--- /dev/null
++++ b/tests/files/mod4/tests/invalid_tests.txt
+@@ -0,0 +1,90 @@
++unknown_title_target = {
++	title_target = k_missing
++}
++
++unknown_character_target = {
++	character_target = 4040
++}
++
++unknown_target_title = {
++	target = {
++		flag = the_title
++		title_target = k_absent
++	}
++}
++
++unknown_title_lookup = {
++	effect = {
++		title:k_nowhere = {
++			holder = {
++				add_gold = 10
++			}
++		}
++	}
++}
++
++unknown_effect = {
++	character_target = 1001
++
++	effect = {
++		frobnicate_character = yes
++	}
++}
++
++unknown_trigger = {
++	character_target = 1001
++
++	expect = {
++		is_frobnicated = yes
++	}
++}
++
++unknown_saved_scope = {
++	character_target = 1001
++
++	expect = {
++		scope:never_saved = {
++			is_alive = yes
++		}
++	}
++}
++
++scope_used_before_it_is_saved = {
++	character_target = 1001
++
++	expect = {
++		scope:saved_too_late = {
++			is_alive = yes
++		}
++	}
++	effect = {
++		random_courtier = {
++			save_scope_as = saved_too_late
++		}
++	}
++}
++
++trigger_in_the_wrong_scope = {
++	title_target = k_testland
++
++	expect = {
++		is_alive = yes
++	}
++}
++
++test_without_a_root = {
++	expect = {
++		is_alive = yes
++	}
++}
++
++unknown_field = {
++	character_target = 1001
++	titel_target = k_testland
++}
++
++target_without_a_flag = {
++	target = {
++		title_target = k_testland
++	}
++}
+diff --git a/tests/files/mod4/tests/valid_tests.txt b/tests/files/mod4/tests/valid_tests.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a59524bbbca4089a5af430c61c1020ce24543a0f
+--- /dev/null
++++ b/tests/files/mod4/tests/valid_tests.txt
+@@ -0,0 +1,103 @@
++character_is_the_root = {
++	name = "The character is the root"
++	character_target = 1001
++
++	assert = {
++		is_alive = yes
++	}
++	effect = {
++		add_gold = 10
++	}
++	expect = {
++		gold >= 10
++	}
++}
++
++title_is_the_root = {
++	name = "The title is the root"
++	title_target = k_testland
++
++	expect = {
++		exists = holder
++	}
++}
++
++character_takes_precedence_over_title = {
++	name = "The character is the root, because it takes precedence over the title"
++	character_target = 1001
++	title_target = k_testland
++
++	expect = {
++		is_alive = yes
++	}
++}
++
++targets_are_saved_scopes = {
++	name = "Targets are available as scopes in every part, wherever they are written"
++	target = {
++		flag = the_character
++		character_target = 1001
++	}
++	assert = {
++		scope:the_character = {
++			is_alive = yes
++		}
++	}
++	effect = {
++		scope:the_character = {
++			add_gold = 10
++		}
++		scope:the_title = {
++			holder = {
++				add_gold = 10
++			}
++		}
++	}
++	expect = {
++		scope:the_title = {
++			exists = holder
++		}
++	}
++	target = {
++		flag = the_title
++		title_target = k_testland
++	}
++}
++
++effects_save_scopes_for_later_parts = {
++	name = "A scope saved by an effect is available to the parts after it"
++	character_target = 1001
++
++	effect = {
++		random_courtier = {
++			save_scope_as = courtier
++		}
++	}
++	expect = {
++		scope:courtier = {
++			is_alive = yes
++		}
++	}
++	effect = {
++		scope:courtier = {
++			add_gold = 10
++		}
++	}
++	expect = {
++		scope:courtier = {
++			gold >= 10
++		}
++	}
++}
++
++title_lookups_in_effects = {
++	name = "Titles can be looked up in effects"
++
++	effect = {
++		title:k_testland = {
++			holder = {
++				add_gold = 10
++			}
++		}
++	}
++}
+diff --git a/tests/test.rs b/tests/test.rs
+index 6a21a11682b73e01dc620ea01f5a4afa88bd2862..43aac271776b5f30eb73dab860a8d6c141af8c9e 100644
+--- a/tests/test.rs
++++ b/tests/test.rs
+@@ -272,3 +272,79 @@ fn test_mod3() {
+     dbg!(&reports);
+     assert!(reports.is_empty());
+ }
++
++#[test]
++fn test_mod4() {
++    let mut reports = check_mod_helper("mod4");
++
++    let valid = "tests/valid_tests.txt";
++    let report = take_report_contains(&mut reports, valid, "");
++    assert!(dbg!(report).is_none());
++
++    let invalid = "tests/invalid_tests.txt";
++
++    let report =
++        take_report(&mut reports, invalid, "title k_missing not defined in common/landed_titles/");
++    let report = report.expect("scripted test title_target that does not exist");
++    assert!(report.1[0].loc.line == 2);
++
++    let report =
++        take_report(&mut reports, invalid, "character 4040 not defined in history/characters/");
++    let report = report.expect("scripted test character_target that does not exist");
++    assert!(report.1[0].loc.line == 6);
++
++    let report =
++        take_report(&mut reports, invalid, "title k_absent not defined in common/landed_titles/");
++    let report = report.expect("scripted test target block with a title that does not exist");
++    assert!(report.1[0].loc.line == 12);
++
++    let report =
++        take_report(&mut reports, invalid, "title k_nowhere not defined in common/landed_titles/");
++    let report = report.expect("scripted test effect with a title that does not exist");
++    assert!(report.1[0].loc.line == 18);
++
++    let report = take_report(&mut reports, invalid, "unknown token `frobnicate_character`");
++    let report = report.expect("scripted test with an unknown effect");
++    assert!(report.1[0].loc.line == 30);
++
++    let report = take_report(&mut reports, invalid, "unknown token `is_frobnicated`");
++    let report = report.expect("scripted test with an unknown trigger");
++    assert!(report.1[0].loc.line == 38);
++
++    let report =
++        take_report(&mut reports, invalid, "scope:never_saved might not be available here");
++    let report = report.expect("scripted test with a scope that is never saved");
++    assert!(report.1[0].loc.line == 46);
++
++    let report =
++        take_report(&mut reports, invalid, "scope:saved_too_late might not be available here");
++    let report = report.expect("scripted test with a scope saved after it is used");
++    assert!(report.1[0].loc.line == 56);
++
++    let report = take_report(
++        &mut reports,
++        invalid,
++        "`is_alive` is for character but scope seems to be landed title",
++    );
++    let report = report.expect("scripted test with a trigger for the wrong root scope");
++    assert!(report.1[0].loc.line == 71);
++
++    let report = take_report(
++        &mut reports,
++        invalid,
++        "`is_alive` is for character but scope seems to be none",
++    );
++    let report = report.expect("scripted test with a trigger but no root");
++    assert!(report.1[0].loc.line == 77);
++
++    let report = take_report(&mut reports, invalid, "unknown field `titel_target`");
++    let report = report.expect("scripted test with a misspelled field");
++    assert!(report.1[0].loc.line == 83);
++
++    let report = take_report(&mut reports, invalid, "required field `flag` missing");
++    let report = report.expect("scripted test target block without a flag");
++    assert!(report.1[0].loc.line == 87);
++
++    dbg!(&reports);
++    assert!(reports.is_empty());
++}
+diff --git a/tiger-tables/src/item.rs b/tiger-tables/src/item.rs
+index 053ee570171f9981a41e209ab86ac297ca0855e6..3ff59c12b4f13493d5e20b4c3c1f8111bf198e7c 100644
+--- a/tiger-tables/src/item.rs
++++ b/tiger-tables/src/item.rs
+@@ -211,6 +211,8 @@ pub enum Item {
+     Region,
+     #[cfg(any(feature = "ck3", feature = "eu5"))]
+     RoadType,
++    #[cfg(any(feature = "ck3", feature = "vic3"))]
++    ScriptedTest,
+     #[cfg(any(feature = "ck3", feature = "eu5"))]
+     Situation,
+     #[cfg(any(feature = "vic3", feature = "hoi4"))] 
+@@ -568,7 +570,6 @@ pub enum Item {
+     #[cfg(feature = "vic3")] RelationsThreshold,
+     #[cfg(feature = "vic3")] ScriptedButton,
+     #[cfg(feature = "vic3")] ScriptedProgressBar,
+-    #[cfg(feature = "vic3")] ScriptedTest,
+     #[cfg(feature = "vic3")] SecretGoal,
+     #[cfg(feature = "vic3")] Skin,
+     #[cfg(feature = "vic3")] ShipGroup,
+@@ -1238,6 +1239,15 @@ impl Item {
+                 #[allow(unreachable_patterns)]
+                 _ => unreachable!(),
+             },
++            #[cfg(any(feature = "ck3", feature = "vic3"))]
++            Item::ScriptedTest => match Game::game() {
++                #[cfg(feature = "ck3")]
++                Game::Ck3 => "tests/",
++                #[cfg(feature = "vic3")]
++                Game::Vic3 => "tools/scripted_tests/",
++                #[allow(unreachable_patterns)]
++                _ => unreachable!(),
++            },
+             #[cfg(any(feature = "ck3", feature = "eu5"))]
+             Item::Situation => match Game::game() {
+                 #[cfg(feature = "ck3")]
+@@ -1950,8 +1960,6 @@ impl Item {
+             #[cfg(feature = "vic3")]
+             Item::ScriptedProgressBar => "common/scripted_progress_bars/",
+             #[cfg(feature = "vic3")]
+-            Item::ScriptedTest => "tools/scripted_tests/",
+-            #[cfg(feature = "vic3")]
+             Item::SecretGoal => "",
+             #[cfg(feature = "vic3")]
+             Item::Skin => "gfx/skins/",

@@ -5,6 +5,8 @@ from ck3_tiger_release.source import (
     NoCk3BranchError,
     NoSupportedGameVersionError,
     newest_ck3_head,
+    patches_digest,
+    release_tag,
     supported_game_version,
 )
 
@@ -75,3 +77,38 @@ def test_newest_ck3_head_picks_the_highest_game_version(
 def test_newest_ck3_head_raises_without_a_ck3_branch() -> None:
     with pytest.raises(NoCk3BranchError, match="claude-config"):
         newest_ck3_head([Head("claude-config", "1" * 40)])
+
+
+@pytest.mark.unit
+def test_patches_digest_ignores_the_order_the_patches_are_listed_in() -> None:
+    listed_first = {"a.patch": b"one", "b.patch": b"two"}
+    listed_last = {"b.patch": b"two", "a.patch": b"one"}
+    assert patches_digest(listed_first) == patches_digest(listed_last)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({"a.patch": b"one"}, {"a.patch": b"two"}),
+        ({"a.patch": b"one"}, {"b.patch": b"one"}),
+        ({"a.patch": b"one"}, {"a.patch": b"one", "b.patch": b""}),
+        ({"a": b"bc"}, {"ab": b"c"}),
+    ],
+    ids=[
+        "a patch changes",
+        "a patch is renamed",
+        "a patch is added",
+        "a name moves into the content",
+    ],
+)
+def test_patches_digest_changes_with_any_change_to_the_patches(
+    before: dict[str, bytes], after: dict[str, bytes]
+) -> None:
+    assert patches_digest(before) != patches_digest(after)
+
+
+@pytest.mark.unit
+def test_release_tag_names_the_branch_the_commit_and_the_patches() -> None:
+    head = Head("adapt/ck3-1.21.0.3", "fe3a7aa" + "0" * 33)
+    assert release_tag(head, "1234abc") == "ck3-1.21.0.3-fe3a7aa-1234abc"
