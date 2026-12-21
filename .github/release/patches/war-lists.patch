@@ -1,0 +1,14 @@
+diff --git a/src/ck3/tables/on_action.rs b/src/ck3/tables/on_action.rs
+index c7be9c52..d624a21b 100644
+--- a/src/ck3/tables/on_action.rs
++++ b/src/ck3/tables/on_action.rs
+@@ -691,6 +691,9 @@ pub const ON_ACTION_SCOPES: &str = "
+ 		defender = character
+ 		claimant = character
+ 		war = war # undocumented
++		list = { target_titles = landed_title }
++		list = { attackers = character }
++		list = { defenders = character }
+ 	}
+ 	on_war_won_attacker = on_war_started
+ 	on_war_won_defender = on_war_started
