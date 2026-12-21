@@ -29,9 +29,32 @@ def test_supported_game_version_reads_the_game_constants() -> None:
 
 
 @pytest.mark.unit
-def test_supported_game_version_raises_without_a_version_line() -> None:
+def test_supported_game_version_reads_only_the_game_constants() -> None:
+    source = """pub const SAVE_CONSTS: &SaveConsts = &SaveConsts {
+    version: "9.9.9",
+};
+
+pub const GAME_CONSTS: &GameConsts = &GameConsts {
+    name: "Crusader Kings 3",
+    version: "1.21.2 (Florin)",
+};
+"""
+    assert supported_game_version(source) == "1.21.2"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "source",
+    [
+        'pub const GAME_CONSTS: &GameConsts = &GameConsts { name: "CK3" };',
+        'pub const GAME_CONSTS: &GameConsts = &GameConsts { version: "1.21 (Florin)" };',
+        'pub const GAME_CONSTS: &GameConsts = &GameConsts { version: "v1.21.0" };',
+    ],
+    ids=["no version field", "two parts", "not a number"],
+)
+def test_supported_game_version_raises_without_an_x_y_z_version(source: str) -> None:
     with pytest.raises(NoSupportedGameVersionError):
-        supported_game_version('pub const GAME_CONSTS = GameConsts { name: "CK3" };')
+        supported_game_version(source)
 
 
 @pytest.mark.unit

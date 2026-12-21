@@ -3,7 +3,10 @@ name = "ck3-tiger-release"
 version = "0.1.0"
 description = "Resolve which pharaox/tiger commit to build and release as ck3-tiger"
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "tree-sitter>=0.27.0",
+    "tree-sitter-rust>=0.24.2",
+]
 
 [project.scripts]
 resolve-source = "ck3_tiger_release.resolve:main"
@@ -14,6 +17,12 @@ dev = ["pytest", "ruff", "ty"]
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
+
+[tool.ruff.lint]
+extend-select = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"re".msg = "A regex states a smaller grammar than the format it reads; use the format's parser (see https://github.com/k0pernikus/actually/issues/7)."
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers"]
