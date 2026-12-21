@@ -1,5 +1,5 @@
 diff --git a/src/ck3/tables/misc.rs b/src/ck3/tables/misc.rs
-index 09d9833d23123bec8d07a80524d39e789885df5e..b72975f19f86c5edabed19dbe2884c0b02aaf936 100644
+index 4266c44e..3626c9d6 100644
 --- a/src/ck3/tables/misc.rs
 +++ b/src/ck3/tables/misc.rs
 @@ -2,7 +2,10 @@
@@ -13,7 +13,7 @@ index 09d9833d23123bec8d07a80524d39e789885df5e..b72975f19f86c5edabed19dbe2884c0b
  
  pub use tiger_tables::ck3::misc::CUSTOM_RELIGION_LOCAS;
  
-@@ -617,6 +620,19 @@ pub const SEXUALITIES: &[&str] = &["heterosexual", "homosexual", "bisexual", "as
+@@ -626,6 +629,19 @@ pub const SEXUALITIES: &[&str] = &["heterosexual", "homosexual", "bisexual", "as
  pub const SUPPORT_TYPES: &[&str] =
      &["lectern", "tall", "short_pillow", "tall_pillow", "armorstand", "short"];
  
@@ -30,11 +30,11 @@ index 09d9833d23123bec8d07a80524d39e789885df5e..b72975f19f86c5edabed19dbe2884c0b
 +    ScriptedTestTarget { field: "title_target", scope: Scopes::LandedTitle, item: Item::Title },
 +];
 +
- // LAST UPDATED CK3 VERSION 1.21.0
+ // LAST UPDATED CK3 VERSION 1.21.2
  // Taken from recent_history description in triggers.log
  pub const TITLE_HISTORY_TYPES: &[&str] = &[
 diff --git a/src/data/mod.rs b/src/data/mod.rs
-index 2a9f52e4e03cdb88641cbdc7d7f6255c5e68aaad..4dcf4f26e90ff1e8ca4f7955b428db90ab0c3ced 100644
+index 2a9f52e4..4dcf4f26 100644
 --- a/src/data/mod.rs
 +++ b/src/data/mod.rs
 @@ -49,6 +49,8 @@ pub mod scripted_lists;
@@ -48,7 +48,7 @@ index 2a9f52e4e03cdb88641cbdc7d7f6255c5e68aaad..4dcf4f26e90ff1e8ca4f7955b428db90
  pub mod trigger_localization;
 diff --git a/src/data/scripted_tests.rs b/src/data/scripted_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8f84841a10ad7165399c11246df6745f8aefc8c
+index 00000000..c8f84841
 --- /dev/null
 +++ b/src/data/scripted_tests.rs
 @@ -0,0 +1,116 @@
@@ -170,7 +170,7 @@ index 0000000000000000000000000000000000000000..c8f84841a10ad7165399c11246df6745
 +}
 diff --git a/tests/files/mod4/common/landed_titles/test_titles.txt b/tests/files/mod4/common/landed_titles/test_titles.txt
 new file mode 100644
-index 0000000000000000000000000000000000000000..68728d117e6ed701082e86ee952af09c136f4717
+index 00000000..68728d11
 --- /dev/null
 +++ b/tests/files/mod4/common/landed_titles/test_titles.txt
 @@ -0,0 +1,3 @@
@@ -179,7 +179,7 @@ index 0000000000000000000000000000000000000000..68728d117e6ed701082e86ee952af09c
 +}
 diff --git a/tests/files/mod4/history/characters/test_characters.txt b/tests/files/mod4/history/characters/test_characters.txt
 new file mode 100644
-index 0000000000000000000000000000000000000000..319cf7197c5932e503d20c60dfc8b81a45c1268d
+index 00000000..319cf719
 --- /dev/null
 +++ b/tests/files/mod4/history/characters/test_characters.txt
 @@ -0,0 +1,3 @@
@@ -188,7 +188,7 @@ index 0000000000000000000000000000000000000000..319cf7197c5932e503d20c60dfc8b81a
 +}
 diff --git a/tests/files/mod4/tests/invalid_tests.txt b/tests/files/mod4/tests/invalid_tests.txt
 new file mode 100644
-index 0000000000000000000000000000000000000000..9161864884532c5d36048dd7976c27b0476d9316
+index 00000000..91618648
 --- /dev/null
 +++ b/tests/files/mod4/tests/invalid_tests.txt
 @@ -0,0 +1,90 @@
@@ -284,7 +284,7 @@ index 0000000000000000000000000000000000000000..9161864884532c5d36048dd7976c27b0
 +}
 diff --git a/tests/files/mod4/tests/valid_tests.txt b/tests/files/mod4/tests/valid_tests.txt
 new file mode 100644
-index 0000000000000000000000000000000000000000..a59524bbbca4089a5af430c61c1020ce24543a0f
+index 00000000..a59524bb
 --- /dev/null
 +++ b/tests/files/mod4/tests/valid_tests.txt
 @@ -0,0 +1,103 @@
@@ -392,10 +392,10 @@ index 0000000000000000000000000000000000000000..a59524bbbca4089a5af430c61c1020ce
 +	}
 +}
 diff --git a/tests/test.rs b/tests/test.rs
-index 6a21a11682b73e01dc620ea01f5a4afa88bd2862..43aac271776b5f30eb73dab860a8d6c141af8c9e 100644
+index 200ba0ce..f8dc588d 100644
 --- a/tests/test.rs
 +++ b/tests/test.rs
-@@ -272,3 +272,79 @@ fn test_mod3() {
+@@ -279,3 +279,79 @@ fn test_mod3() {
      dbg!(&reports);
      assert!(reports.is_empty());
  }
@@ -476,7 +476,7 @@ index 6a21a11682b73e01dc620ea01f5a4afa88bd2862..43aac271776b5f30eb73dab860a8d6c1
 +    assert!(reports.is_empty());
 +}
 diff --git a/tiger-tables/src/item.rs b/tiger-tables/src/item.rs
-index 053ee570171f9981a41e209ab86ac297ca0855e6..3ff59c12b4f13493d5e20b4c3c1f8111bf198e7c 100644
+index 053ee570..3ff59c12 100644
 --- a/tiger-tables/src/item.rs
 +++ b/tiger-tables/src/item.rs
 @@ -211,6 +211,8 @@ pub enum Item {
