@@ -1,0 +1,118 @@
+diff --git a/src/data/script_values.rs b/src/data/script_values.rs
+index a21192d4..b3ad47d9 100644
+--- a/src/data/script_values.rs
++++ b/src/data/script_values.rs
+@@ -87,6 +87,23 @@ impl ScriptValues {
+         self.script_values.contains_key(key)
+     }
+ 
++    /// Return true iff the script value `key` is `yes` or `no`, directly or by name.
++    pub fn is_bool(&self, key: &str) -> bool {
++        let mut key = key;
++        // A chain of names longer than the number of script values is a loop.
++        for _ in 0..self.script_values.len() {
++            let Some(token) = self.script_values.get(key).and_then(|item| item.bv.get_value())
++            else {
++                return false;
++            };
++            if token.is("yes") || token.is("no") {
++                return true;
++            }
++            key = token.as_str();
++        }
++        false
++    }
++
+     pub fn iter_keys(&self) -> impl Iterator<Item = &Token> {
+         self.script_values.values().map(|item| &item.key)
+     }
+diff --git a/src/everything.rs b/src/everything.rs
+index 60e7a86b..d1fb15c7 100644
+--- a/src/everything.rs
++++ b/src/everything.rs
+@@ -1580,6 +1580,17 @@ impl Everything {
+         false
+     }
+ 
++    /// Return true iff a script value of the given name is defined and is a boolean.
++    #[allow(clippy::unused_self)]
++    #[allow(unused_variables)] // hoi4 does not use `name`
++    pub(crate) fn script_value_is_bool(&self, name: &str) -> bool {
++        if Game::is_jomini() {
++            #[cfg(feature = "jomini")]
++            return self.script_values.is_bool(name);
++        }
++        false
++    }
++
+     pub(crate) fn event_check_scope(&self, id: &Token, sc: &mut ScopeContext) {
+         if Game::is_hoi4() {
+             #[cfg(feature = "hoi4")]
+diff --git a/src/trigger.rs b/src/trigger.rs
+index 9c815121..0a2ebf90 100644
+--- a/src/trigger.rs
++++ b/src/trigger.rs
+@@ -1454,7 +1454,14 @@ pub fn validate_target_ok_this(
+                     // TODO: check side_effects
+                     #[cfg(feature = "jomini")]
+                     data.script_values.validate_call(part, data, sc);
+-                    sc.replace(Scopes::Value, part.clone());
++                    // A `yes` or `no` script value is a boolean here, but not on the
++                    // left-hand side (verified in CK3 1.21.2).
++                    let scopes = if data.script_value_is_bool(part.as_str()) {
++                        Scopes::Bool
++                    } else {
++                        Scopes::Value
++                    };
++                    sc.replace(scopes, part.clone());
+                 } else if !(is_removed_link_last(part, part_flags)
+                     && trigger_comparevalue(part, data).is_some())
+                     && let Some((inscopes, outscope)) = scope_to_scope(part, sc.scopes(data))
+diff --git a/tests/files/mod1/common/script_values/test_values.txt b/tests/files/mod1/common/script_values/test_values.txt
+new file mode 100644
+index 00000000..a8a64fe5
+--- /dev/null
++++ b/tests/files/mod1/common/script_values/test_values.txt
+@@ -0,0 +1,4 @@
++﻿test_yes = yes
++test_no = no
++test_yes_by_name = test_yes
++test_number = 5
+diff --git a/tests/files/mod1/events/test-script-values.txt b/tests/files/mod1/events/test-script-values.txt
+index 99fc52c7..c4b5ebf7 100644
+--- a/tests/files/mod1/events/test-script-values.txt
++++ b/tests/files/mod1/events/test-script-values.txt
+@@ -29,3 +29,19 @@ test-script-values.1001 = {
+ 	option = {
+ 	}
+ }
++
++test-script-values.1002 = {
++	orphan = yes
++
++	trigger = {
++		# A script value set to yes or no is a boolean, also when another script value names it.
++		is_alive = test_yes
++		is_ai = test_no
++		is_adult = test_yes_by_name
++		# A number is not a boolean.
++		is_female = test_number
++	}
++
++	option = {
++	}
++}
+diff --git a/tests/test.rs b/tests/test.rs
+index 200ba0ce..167c1f8a 100644
+--- a/tests/test.rs
++++ b/tests/test.rs
+@@ -170,6 +170,9 @@ fn test_mod1() {
+     let events = "events/test-script-values.txt";
+     let report = take_report_contains(&mut reports, events, "`else` with a `limit`");
+     report.expect("scriptvalue else with a limit");
++    let report =
++        take_report(&mut reports, events, "`test_number` produces value but expected bool");
++    report.expect("number script value as a boolean");
+ 
+     dbg!(&reports);
+     assert!(reports.is_empty());
