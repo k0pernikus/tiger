@@ -88,13 +88,21 @@ def commits_ahead(base: Source, ahead: Source, token: str) -> int:
             raise UnexpectedResponseError(path, HTTPStatus.OK, body)
 
 
-def release_exists(repo: str, tag: str, token: str) -> bool:
+def _asset_name(path: str, asset: object) -> str:
+    match asset:
+        case {"name": str(name)}:
+            return name
+        case _:
+            raise UnexpectedResponseError(path, HTTPStatus.OK, asset)
+
+
+def release_asset_names(repo: str, tag: str, token: str) -> frozenset[str]:
     path = f"/repos/{repo}/releases/tags/{tag}"
     status, body = _get(path, token)
-    match status:
-        case HTTPStatus.OK:
-            return True
-        case HTTPStatus.NOT_FOUND:
-            return False
+    match status, body:
+        case HTTPStatus.NOT_FOUND, _:
+            return frozenset()
+        case HTTPStatus.OK, {"assets": list(assets)}:
+            return frozenset(_asset_name(path, asset) for asset in assets)
         case _:
             raise UnexpectedResponseError(path, status, body)

@@ -8,6 +8,7 @@ from ck3_tiger_release.source import (
     patches_digest,
     release_tag,
     supported_game_version,
+    unreleased_builds,
 )
 
 CK3_LIB_RS_1_21 = """use tiger_bin_shared::GameConsts;
@@ -135,3 +136,79 @@ def test_patches_digest_changes_with_any_change_to_the_patches(
 def test_release_tag_names_the_game_version_the_commit_and_the_patches() -> None:
     sha = "fe3a7aa" + "0" * 33
     assert release_tag("1.21.2", sha, "1234abc") == "ck3-1.21.2-fe3a7aa-1234abc"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("released_assets", "packages"),
+    [
+        (
+            [],
+            [
+                "ck3-tiger-linux-x64-ck3-1.21.2-9ead4a8-0422d39",
+                "ck3-tiger-windows-x64-ck3-1.21.2-9ead4a8-0422d39",
+                "ck3-tiger-macos-arm64-ck3-1.21.2-9ead4a8-0422d39",
+            ],
+        ),
+        (
+            [
+                "ck3-tiger-linux-x64-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+                "ck3-tiger-windows-x64-ck3-1.21.2-9ead4a8-0422d39.zip",
+                "tiger-source-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+            ],
+            ["ck3-tiger-macos-arm64-ck3-1.21.2-9ead4a8-0422d39"],
+        ),
+        (
+            [
+                "ck3-tiger-linux-x64-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+                "ck3-tiger-macos-arm64-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+                "ck3-tiger-windows-x64-ck3-1.21.2-9ead4a8-0422d39.zip",
+                "tiger-source-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+            ],
+            [],
+        ),
+        (
+            [
+                "ck3-tiger-linux-x64-ck3-1.21.0.3-e63c24f-dbf2461.tar.gz",
+                "ck3-tiger-macos-arm64-ck3-1.21.0.3-e63c24f-dbf2461.tar.gz",
+                "ck3-tiger-windows-x64-ck3-1.21.0.3-e63c24f-dbf2461.zip",
+                "tiger-source-ck3-1.21.0.3-e63c24f-dbf2461.tar.gz",
+            ],
+            [
+                "ck3-tiger-linux-x64-ck3-1.21.2-9ead4a8-0422d39",
+                "ck3-tiger-windows-x64-ck3-1.21.2-9ead4a8-0422d39",
+                "ck3-tiger-macos-arm64-ck3-1.21.2-9ead4a8-0422d39",
+            ],
+        ),
+    ],
+    ids=[
+        "no release yet",
+        "one archive still missing",
+        "every archive released",
+        "archives of another tag",
+    ],
+)
+def test_unreleased_builds_are_the_platforms_whose_archive_is_missing(
+    released_assets: list[str], packages: list[str]
+) -> None:
+    builds = unreleased_builds("ck3-1.21.2-9ead4a8-0422d39", released_assets)
+    assert [build["package"] for build in builds] == packages
+
+
+@pytest.mark.unit
+def test_unreleased_build_names_the_runner_and_the_archive_to_attach() -> None:
+    released_assets = [
+        "ck3-tiger-linux-x64-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+        "ck3-tiger-macos-arm64-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+        "tiger-source-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
+    ]
+    assert unreleased_builds("ck3-1.21.2-9ead4a8-0422d39", released_assets) == [
+        {
+            "platform": "windows",
+            "arch": "x64",
+            "os": "windows-latest",
+            "exe": ".exe",
+            "archive": "zip",
+            "package": "ck3-tiger-windows-x64-ck3-1.21.2-9ead4a8-0422d39",
+        }
+    ]

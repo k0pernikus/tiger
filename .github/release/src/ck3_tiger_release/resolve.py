@@ -1,15 +1,18 @@
+import json
 import os
 import sys
 from pathlib import Path
 
 from ck3_tiger_release import github
 from ck3_tiger_release.source import (
+    PLATFORMS,
     Source,
     ck3_heads,
     newest_ck3_head,
     patches_digest,
     release_tag,
     supported_game_version,
+    unreleased_builds,
 )
 
 GAME_CONSTANTS_PATH = "ck3-tiger/src/lib.rs"
@@ -62,19 +65,23 @@ def main() -> None:
     )
     patches = _read_patches(Path(os.environ["PATCHES_DIR"]))
     tag = release_tag(version, head.sha, patches_digest(patches))
-    released = github.release_exists(os.environ["GITHUB_REPOSITORY"], tag, token)
+    builds = unreleased_builds(
+        tag, github.release_asset_names(os.environ["GITHUB_REPOSITORY"], tag, token)
+    )
     outputs = {
         "repo": source.repo,
         "branch": head.branch,
         "sha": head.sha,
         "version": version,
         "tag": tag,
-        "released": str(released).lower(),
+        "platforms": json.dumps(builds),
     }
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as file:
         file.writelines(f"{key}={value}\n" for key, value in outputs.items())
     sys.stdout.write(
         f"::notice::the source is {source.repo} {head.branch} at {head.sha}\n"
     )
-    if released:
-        sys.stdout.write(f"::notice::{tag} is already released\n")
+    packages = [build["package"] for build in builds]
+    sys.stdout.write(
+        f"::notice::{len(builds)} of {len(PLATFORMS)} archives of {tag} are still to be built: {packages}\n"
+    )

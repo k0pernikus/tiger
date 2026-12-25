@@ -1,6 +1,7 @@
 import hashlib
-from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import asdict, dataclass
+from typing import Literal
 
 import tree_sitter_rust
 from tree_sitter import Language, Node, Parser
@@ -23,6 +24,28 @@ class Head:
 class Source:
     repo: str
     head: Head
+
+
+@dataclass(frozen=True)
+class Platform:
+    platform: str
+    arch: str
+    os: str
+    exe: str
+    archive: Literal["tar.gz", "zip"]
+
+
+PLATFORMS = (
+    Platform(
+        platform="linux", arch="x64", os="ubuntu-latest", exe="", archive="tar.gz"
+    ),
+    Platform(
+        platform="windows", arch="x64", os="windows-latest", exe=".exe", archive="zip"
+    ),
+    Platform(
+        platform="macos", arch="arm64", os="macos-latest", exe="", archive="tar.gz"
+    ),
+)
 
 
 class NoCk3BranchError(Exception):
@@ -114,3 +137,23 @@ def patches_digest(patches: Mapping[str, bytes]) -> str:
 
 def release_tag(game_version: str, sha: str, digest_of_patches: str) -> str:
     return f"ck3-{game_version}-{sha[:SHORT_HASH_LENGTH]}-{digest_of_patches}"
+
+
+def _package(platform: Platform, tag: str) -> str:
+    return f"ck3-tiger-{platform.platform}-{platform.arch}-{tag}"
+
+
+def _is_released(
+    platform: Platform, tag: str, released_assets: Collection[str]
+) -> bool:
+    return f"{_package(platform, tag)}.{platform.archive}" in released_assets
+
+
+def unreleased_builds(
+    tag: str, released_assets: Collection[str]
+) -> list[dict[str, str]]:
+    return [
+        {**asdict(platform), "package": _package(platform, tag)}
+        for platform in PLATFORMS
+        if not _is_released(platform, tag, released_assets)
+    ]
