@@ -19,6 +19,12 @@ class Head:
     sha: str
 
 
+@dataclass(frozen=True)
+class Source:
+    repo: str
+    head: Head
+
+
 class NoCk3BranchError(Exception):
     def __init__(self, branches: list[str]) -> None:
         super().__init__(f"no adapt/ck3-<version> branch among {branches}")
@@ -83,12 +89,15 @@ def supported_game_version(game_constants: str) -> str:
     return version
 
 
+def ck3_heads(heads: Iterable[Head]) -> list[Head]:
+    return [head for head in heads if _is_ck3_branch(head.branch)]
+
+
 def newest_ck3_head(heads: Iterable[Head]) -> Head:
     listed = list(heads)
     by_version = {
         tuple(int(part) for part in _version_parts(head.branch)): head
-        for head in listed
-        if _is_ck3_branch(head.branch)
+        for head in ck3_heads(listed)
     }
     if not by_version:
         raise NoCk3BranchError([head.branch for head in listed])
@@ -103,6 +112,5 @@ def patches_digest(patches: Mapping[str, bytes]) -> str:
     return digest.hexdigest()[:SHORT_HASH_LENGTH]
 
 
-def release_tag(head: Head, digest_of_patches: str) -> str:
-    branch = head.branch.removeprefix("adapt/")
-    return f"{branch}-{head.sha[:SHORT_HASH_LENGTH]}-{digest_of_patches}"
+def release_tag(game_version: str, sha: str, digest_of_patches: str) -> str:
+    return f"ck3-{game_version}-{sha[:SHORT_HASH_LENGTH]}-{digest_of_patches}"

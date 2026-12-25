@@ -1,7 +1,7 @@
 [project]
 name = "ck3-tiger-release"
 version = "0.1.0"
-description = "Resolve which pharaox/tiger commit to build and release as ck3-tiger"
+description = "Resolve which tiger commit to build and release as ck3-tiger"
 requires-python = ">=3.15"
 dependencies = [
     "tree-sitter>=0.27.0",

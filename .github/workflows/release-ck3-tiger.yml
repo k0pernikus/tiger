@@ -1,12 +1,16 @@
-name: Release ck3-tiger from pharaox/tiger
+name: Release ck3-tiger
 
 on:
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
     inputs:
+      repo:
+        description: Repository to build, as owner/name, with its branch below; both empty select amtep/tiger main, or the newest adapt/ck3-* branch of pharaox/tiger while main lacks its commits
+        type: string
+        default: ""
       branch:
-        description: Branch of pharaox/tiger to build; empty selects the newest adapt/ck3-* branch
+        description: Branch of that repository to build
         type: string
         default: ""
 
@@ -18,13 +22,16 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_REPO: pharaox/tiger
+  UPSTREAM_REPO: amtep/tiger
+  UPSTREAM_BRANCH: main
+  EARLY_REPO: pharaox/tiger
 
 jobs:
   resolve:
     name: Resolve the source commit
     runs-on: ubuntu-latest
     outputs:
+      repo: ${{ steps.source.outputs.repo }}
       branch: ${{ steps.source.outputs.branch }}
       sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
@@ -44,10 +51,11 @@ jobs:
           enable-cache: true
           cache-python: true
 
-      - name: Resolve the newest branch head, its game version and its release tag
+      - name: Resolve the source commit, its game version and its release tag
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_REPO: ${{ inputs.repo }}
           REQUESTED_BRANCH: ${{ inputs.branch }}
           PATCHES_DIR: ${{ github.workspace }}/.github/release/patches
         run: uv run --python 3.15 --directory "$GITHUB_WORKSPACE/.github/release" --frozen --no-dev resolve-source
@@ -64,7 +72,7 @@ jobs:
       - name: Check out the source commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ env.SOURCE_REPO }}
+          repository: ${{ needs.resolve.outputs.repo }}
           ref: ${{ needs.resolve.outputs.sha }}
           path: ${{ env.SOURCE }}
           persist-credentials: false
@@ -201,6 +209,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      SOURCE_REPO: ${{ needs.resolve.outputs.repo }}
       BRANCH: ${{ needs.resolve.outputs.branch }}
       SHA: ${{ needs.resolve.outputs.sha }}
       VERSION: ${{ needs.resolve.outputs.version }}

@@ -132,6 +132,6 @@ def test_patches_digest_changes_with_any_change_to_the_patches(
 
 
 @pytest.mark.unit
-def test_release_tag_names_the_branch_the_commit_and_the_patches() -> None:
-    head = Head("adapt/ck3-1.21.0.3", "fe3a7aa" + "0" * 33)
-    assert release_tag(head, "1234abc") == "ck3-1.21.0.3-fe3a7aa-1234abc"
+def test_release_tag_names_the_game_version_the_commit_and_the_patches() -> None:
+    sha = "fe3a7aa" + "0" * 33
+    assert release_tag("1.21.2", sha, "1234abc") == "ck3-1.21.2-fe3a7aa-1234abc"

@@ -4,7 +4,8 @@ from pathlib import Path
 
 from ck3_tiger_release import github
 from ck3_tiger_release.source import (
-    Head,
+    Source,
+    ck3_heads,
     newest_ck3_head,
     patches_digest,
     release_tag,
@@ -23,23 +24,47 @@ def _read_patches(directory: Path) -> dict[str, bytes]:
     }
 
 
-def _source_head(repo: str, requested_branch: str, token: str) -> Head:
-    if requested_branch:
-        return github.branch_head(repo, requested_branch, token)
-    return newest_ck3_head(github.ck3_branch_heads(repo, token))
+def _automatic_source(token: str) -> Source:
+    upstream_repo = os.environ["UPSTREAM_REPO"]
+    upstream_branch = os.environ["UPSTREAM_BRANCH"]
+    early_repo = os.environ["EARLY_REPO"]
+    upstream = Source(
+        upstream_repo, github.branch_head(upstream_repo, upstream_branch, token)
+    )
+    early_heads = ck3_heads(github.ck3_branch_heads(early_repo, token))
+    if not early_heads:
+        return upstream
+    early = Source(early_repo, newest_ck3_head(early_heads))
+    ahead = github.commits_ahead(upstream, early, token)
+    if ahead == 0:
+        return upstream
+    return early
+
+
+def _source(token: str) -> Source:
+    repo = os.environ["REQUESTED_REPO"]
+    branch = os.environ["REQUESTED_BRANCH"]
+    if not repo and not branch:
+        return _automatic_source(token)
+    if not repo or not branch:
+        raise SystemExit(
+            f"give both a repository and a branch, or neither; got {repo!r} and {branch!r}"
+        )
+    return Source(repo, github.branch_head(repo, branch, token))
 
 
 def main() -> None:
     token = os.environ["GH_TOKEN"]
-    source_repo = os.environ["SOURCE_REPO"]
-    head = _source_head(source_repo, os.environ["REQUESTED_BRANCH"], token)
+    source = _source(token)
+    head = source.head
     version = supported_game_version(
-        github.file_text(source_repo, GAME_CONSTANTS_PATH, head.sha, token)
+        github.file_text(source.repo, GAME_CONSTANTS_PATH, head.sha, token)
     )
     patches = _read_patches(Path(os.environ["PATCHES_DIR"]))
-    tag = release_tag(head, patches_digest(patches))
+    tag = release_tag(version, head.sha, patches_digest(patches))
     released = github.release_exists(os.environ["GITHUB_REPOSITORY"], tag, token)
     outputs = {
+        "repo": source.repo,
         "branch": head.branch,
         "sha": head.sha,
         "version": version,
@@ -48,5 +73,8 @@ def main() -> None:
     }
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as file:
         file.writelines(f"{key}={value}\n" for key, value in outputs.items())
+    sys.stdout.write(
+        f"::notice::the source is {source.repo} {head.branch} at {head.sha}\n"
+    )
     if released:
         sys.stdout.write(f"::notice::{tag} is already released\n")

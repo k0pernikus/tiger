@@ -1,8 +1,9 @@
 import json
 from http import HTTPStatus
 from http.client import HTTPSConnection
+from urllib.parse import quote
 
-from ck3_tiger_release.source import Head
+from ck3_tiger_release.source import Head, Source
 
 API_HOST = "api.github.com"
 
@@ -71,6 +72,20 @@ def ck3_branch_heads(repo: str, token: str) -> list[Head]:
 def branch_head(repo: str, branch: str, token: str) -> Head:
     path = f"/repos/{repo}/git/ref/heads/{branch}"
     return _head(path, _get_ok(path, token))
+
+
+def commits_ahead(base: Source, ahead: Source, token: str) -> int:
+    owner = ahead.repo.partition("/")[0]
+    base_branch = quote(base.head.branch, safe="")
+    ahead_branch = quote(ahead.head.branch, safe="")
+    path = (
+        f"/repos/{base.repo}/compare/{base_branch}...{owner}:{ahead_branch}?per_page=1"
+    )
+    match _get_ok(path, token):
+        case {"ahead_by": int(count)}:
+            return count
+        case body:
+            raise UnexpectedResponseError(path, HTTPStatus.OK, body)
 
 
 def release_exists(repo: str, tag: str, token: str) -> bool:
