@@ -1,4 +1,0 @@
-paths:
-  .github/workflows/release-ck3-tiger.yml:
-    ignore:
-      - 'reusable workflow call "\$/[^"]+" at "uses" is not following the format'

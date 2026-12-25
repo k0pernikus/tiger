@@ -2,7 +2,7 @@
 lockfile = true
 
 [tools]
-actionlint = "latest"
+"github:kjanat/actionlint" = "latest"
 zizmor = "latest"
 pinact = "latest"
 shellcheck = "latest"
