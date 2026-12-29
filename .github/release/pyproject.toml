@@ -19,10 +19,60 @@ requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
 
 [tool.ruff.lint]
-extend-select = ["TID251"]
+preview = true
+select = [
+    "F",
+    "E",
+    "W",
+    "UP",
+    "B",
+    "SIM",
+    "I",
+    "RET",
+    "FBT",
+    "C4",
+    "ERA",
+    "PIE",
+    "PLR",
+    "PLE",
+    "EM",
+    "TD006",
+    "T20",
+    "SLF",
+    "ANN401",
+    "RUF008",
+    "RUF009",
+    "RUF012",
+    "RUF013",
+    "RUF100",
+    "TRY002",
+    "TRY004",
+    "BLE001",
+    "PT011",
+    "ISC001",
+    "ISC002",
+    "PTH",
+    "PERF",
+    "PLW0603",
+    "PLW1510",
+    "DTZ",
+    "N818",
+    "S105",
+    "S106",
+    "S110",
+    "S112",
+    "TID251",
+]
+ignore = ["RET504", "B028", "FBT001", "PLR0911", "EM101", "EM102", "E501"]
+
+[tool.ruff.lint.pylint]
+max-bool-expr = 2
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "re".msg = "A regex states a smaller grammar than the format it reads; use the format's parser (see https://github.com/k0pernikus/actually/issues/7)."
+"sys.argv".msg = "A program declares and names its arguments; nothing reads the argument list by position."
+"typing.NamedTuple".msg = "A value with parts is a frozen, slotted dataclass; a named tuple can still be read and unpacked by position."
+"collections.namedtuple".msg = "A value with parts is a frozen, slotted dataclass; a named tuple can still be read and unpacked by position."
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers"]

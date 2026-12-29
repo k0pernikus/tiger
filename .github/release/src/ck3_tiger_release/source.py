@@ -14,25 +14,34 @@ VERSION_PARTS = 3
 RUST = Language(tree_sitter_rust.language())
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Head:
     branch: str
     sha: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Source:
     repo: str
     head: Head
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Platform:
     platform: str
     arch: str
     os: str
     exe: str
     archive: Literal["tar.gz", "zip"]
+
+
+@dataclass(frozen=True, slots=True)
+class Build:
+    platform: Platform
+    package: str
+
+    def matrix_entry(self) -> dict[str, str]:
+        return {**asdict(self.platform), "package": self.package}
 
 
 PLATFORMS = (
@@ -93,6 +102,22 @@ def _is_ck3_branch(branch: str) -> bool:
     return all(_is_number(part) for part in _version_parts(branch))
 
 
+def _version_word(found: list[str]) -> str:
+    match found:
+        case [text]:
+            return _first_word(text, found)
+        case _:
+            raise NoSupportedGameVersionError(found)
+
+
+def _first_word(text: str, found: list[str]) -> str:
+    match text.split(" "):
+        case [word, *_]:
+            return word
+        case _:
+            raise NoSupportedGameVersionError(found)
+
+
 def supported_game_version(game_constants: str) -> str:
     tree = Parser(RUST).parse(game_constants.encode())
     found = [
@@ -103,9 +128,7 @@ def supported_game_version(game_constants: str) -> str:
         if field.type == "field_initializer" and _names(field, "field", VERSION_FIELD)
         for text in _string_contents(field)
     ]
-    if len(found) != 1:
-        raise NoSupportedGameVersionError(found)
-    version = found[0].split(" ", 1)[0]
+    version = _version_word(found)
     parts = version.split(".")
     if len(parts) != VERSION_PARTS or not all(_is_number(part) for part in parts):
         raise NoSupportedGameVersionError(found)
@@ -149,11 +172,9 @@ def _is_released(
     return f"{_package(platform, tag)}.{platform.archive}" in released_assets
 
 
-def unreleased_builds(
-    tag: str, released_assets: Collection[str]
-) -> list[dict[str, str]]:
+def unreleased_builds(tag: str, released_assets: Collection[str]) -> list[Build]:
     return [
-        {**asdict(platform), "package": _package(platform, tag)}
+        Build(platform, _package(platform, tag))
         for platform in PLATFORMS
         if not _is_released(platform, tag, released_assets)
     ]

@@ -74,14 +74,14 @@ def main() -> None:
         "sha": head.sha,
         "version": version,
         "tag": tag,
-        "platforms": json.dumps(builds),
+        "platforms": json.dumps([build.matrix_entry() for build in builds]),
     }
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as file:
         file.writelines(f"{key}={value}\n" for key, value in outputs.items())
     sys.stdout.write(
         f"::notice::the source is {source.repo} {head.branch} at {head.sha}\n"
     )
-    packages = [build["package"] for build in builds]
+    packages = [build.package for build in builds]
     sys.stdout.write(
         f"::notice::{len(builds)} of {len(PLATFORMS)} archives of {tag} are still to be built: {packages}\n"
     )

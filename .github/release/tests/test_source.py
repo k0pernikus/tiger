@@ -192,7 +192,7 @@ def test_unreleased_builds_are_the_platforms_whose_archive_is_missing(
     released_assets: list[str], packages: list[str]
 ) -> None:
     builds = unreleased_builds("ck3-1.21.2-9ead4a8-0422d39", released_assets)
-    assert [build["package"] for build in builds] == packages
+    assert [build.package for build in builds] == packages
 
 
 @pytest.mark.unit
@@ -202,7 +202,8 @@ def test_unreleased_build_names_the_runner_and_the_archive_to_attach() -> None:
         "ck3-tiger-macos-arm64-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
         "tiger-source-ck3-1.21.2-9ead4a8-0422d39.tar.gz",
     ]
-    assert unreleased_builds("ck3-1.21.2-9ead4a8-0422d39", released_assets) == [
+    builds = unreleased_builds("ck3-1.21.2-9ead4a8-0422d39", released_assets)
+    assert [build.matrix_entry() for build in builds] == [
         {
             "platform": "windows",
             "arch": "x64",

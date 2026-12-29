@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.client import HTTPSConnection
 from urllib.parse import quote
@@ -13,7 +14,19 @@ class UnexpectedResponseError(Exception):
         super().__init__(f"GET {path} answered {status}: {body!r}")
 
 
-def _request(path: str, token: str, accept: str) -> tuple[int, bytes]:
+@dataclass(frozen=True, slots=True)
+class Raw:
+    status: int
+    body: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    status: int
+    body: object
+
+
+def _request(path: str, token: str, accept: str) -> Raw:
     connection = HTTPSConnection(API_HOST)
     try:
         connection.request(
@@ -27,29 +40,29 @@ def _request(path: str, token: str, accept: str) -> tuple[int, bytes]:
             },
         )
         response = connection.getresponse()
-        return response.status, response.read()
+        return Raw(response.status, response.read())
     finally:
         connection.close()
 
 
-def _get(path: str, token: str) -> tuple[int, object]:
-    status, body = _request(path, token, "application/vnd.github+json")
-    return status, json.loads(body)
+def _get(path: str, token: str) -> Answer:
+    raw = _request(path, token, "application/vnd.github+json")
+    return Answer(raw.status, json.loads(raw.body))
 
 
 def file_text(repo: str, path: str, sha: str, token: str) -> str:
     api_path = f"/repos/{repo}/contents/{path}?ref={sha}"
-    status, body = _request(api_path, token, "application/vnd.github.raw+json")
-    if status != HTTPStatus.OK:
-        raise UnexpectedResponseError(api_path, status, body)
-    return body.decode("utf-8")
+    raw = _request(api_path, token, "application/vnd.github.raw+json")
+    if raw.status != HTTPStatus.OK:
+        raise UnexpectedResponseError(api_path, raw.status, raw.body)
+    return raw.body.decode("utf-8")
 
 
 def _get_ok(path: str, token: str) -> object:
-    status, body = _get(path, token)
-    if status != HTTPStatus.OK:
-        raise UnexpectedResponseError(path, status, body)
-    return body
+    answer = _get(path, token)
+    if answer.status != HTTPStatus.OK:
+        raise UnexpectedResponseError(path, answer.status, answer.body)
+    return answer.body
 
 
 def _head(path: str, ref: object) -> Head:
@@ -74,8 +87,12 @@ def branch_head(repo: str, branch: str, token: str) -> Head:
     return _head(path, _get_ok(path, token))
 
 
+def _owner(repo: str) -> str:
+    return repo[: repo.index("/")]
+
+
 def commits_ahead(base: Source, ahead: Source, token: str) -> int:
-    owner = ahead.repo.partition("/")[0]
+    owner = _owner(ahead.repo)
     base_branch = quote(base.head.branch, safe="")
     ahead_branch = quote(ahead.head.branch, safe="")
     path = (
@@ -98,11 +115,10 @@ def _asset_name(path: str, asset: object) -> str:
 
 def release_asset_names(repo: str, tag: str, token: str) -> frozenset[str]:
     path = f"/repos/{repo}/releases/tags/{tag}"
-    status, body = _get(path, token)
-    match status, body:
-        case HTTPStatus.NOT_FOUND, _:
+    match _get(path, token):
+        case Answer(status=HTTPStatus.NOT_FOUND):
             return frozenset()
-        case HTTPStatus.OK, {"assets": list(assets)}:
+        case Answer(status=HTTPStatus.OK, body={"assets": list(assets)}):
             return frozenset(_asset_name(path, asset) for asset in assets)
-        case _:
+        case Answer(status=status, body=body):
             raise UnexpectedResponseError(path, status, body)
