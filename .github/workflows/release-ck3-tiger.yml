@@ -92,6 +92,10 @@ jobs:
           set -euo pipefail
           shopt -s failglob
           for patch in "$PATCHES_DIR"/*.patch; do
+            if git apply --reverse --check --quiet "$patch"; then
+              echo "::warning::the source already holds $(basename "$patch"); delete it from .github/release/patches"
+              continue
+            fi
             git apply --3way --verbose "$patch"
           done
 
