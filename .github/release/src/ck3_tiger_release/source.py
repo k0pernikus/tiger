@@ -33,6 +33,7 @@ class Platform:
     os: str
     exe: str
     archive: Literal["tar.gz", "zip"]
+    may_fail: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,19 +41,34 @@ class Build:
     platform: Platform
     package: str
 
-    def matrix_entry(self) -> dict[str, str]:
+    def matrix_entry(self) -> dict[str, str | bool]:
         return {**asdict(self.platform), "package": self.package}
 
 
 PLATFORMS = (
     Platform(
-        platform="linux", arch="x64", os="ubuntu-latest", exe="", archive="tar.gz"
+        platform="linux",
+        arch="x64",
+        os="ubuntu-latest",
+        exe="",
+        archive="tar.gz",
+        may_fail=False,
     ),
     Platform(
-        platform="windows", arch="x64", os="windows-latest", exe=".exe", archive="zip"
+        platform="windows",
+        arch="x64",
+        os="windows-latest",
+        exe=".exe",
+        archive="zip",
+        may_fail=False,
     ),
     Platform(
-        platform="macos", arch="arm64", os="macos-latest", exe="", archive="tar.gz"
+        platform="macos",
+        arch="arm64",
+        os="macos-latest",
+        exe="",
+        archive="tar.gz",
+        may_fail=True,
     ),
 )
 

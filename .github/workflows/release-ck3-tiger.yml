@@ -149,6 +149,7 @@ jobs:
       os: ${{ matrix.os }}
       exe: ${{ matrix.exe }}
       archive: ${{ matrix.archive }}
+      may_fail: ${{ matrix.may_fail }}
       notes: >-
         ck3-tiger ${{ needs.resolve.outputs.version }}, built from
         ${{ needs.resolve.outputs.repo }} branch ${{ needs.resolve.outputs.branch }} at

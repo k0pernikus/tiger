@@ -210,6 +210,7 @@ def test_unreleased_build_names_the_runner_and_the_archive_to_attach() -> None:
             "os": "windows-latest",
             "exe": ".exe",
             "archive": "zip",
+            "may_fail": False,
             "package": "ck3-tiger-windows-x64-ck3-1.21.2-9ead4a8-0422d39",
         }
     ]

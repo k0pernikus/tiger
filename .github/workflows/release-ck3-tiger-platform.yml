@@ -27,6 +27,10 @@ on:
         description: Notes of the release, used by the platform that creates it
         type: string
         required: true
+      may_fail:
+        description: Whether a run still passes when this platform's archive is not built or published; the next run builds it again
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -35,6 +39,7 @@ jobs:
   build:
     name: Build
     runs-on: ${{ inputs.os }}
+    continue-on-error: ${{ inputs.may_fail }}
     env:
       SOURCE: tiger-source-${{ inputs.tag }}
       PKG: ${{ inputs.package }}
@@ -117,3 +122,14 @@ jobs:
           --title "$TAG"
           --notes "$NOTES"
           || gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY"
+
+  missed:
+    name: Not built this run
+    needs: build
+    if: ${{ !cancelled() && inputs.may_fail && needs.build.result != 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      PKG: ${{ inputs.package }}
+    steps:
+      - name: Warn that the archive is still to be built
+        run: echo "::warning::$PKG was not built in this run; the next run builds it"
