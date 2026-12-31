@@ -150,6 +150,7 @@ jobs:
       exe: ${{ matrix.exe }}
       archive: ${{ matrix.archive }}
       may_fail: ${{ matrix.may_fail }}
+      rust_target: ${{ matrix.rust_target }}
       notes: >-
         ck3-tiger ${{ needs.resolve.outputs.version }}, built from
         ${{ needs.resolve.outputs.repo }} branch ${{ needs.resolve.outputs.branch }} at

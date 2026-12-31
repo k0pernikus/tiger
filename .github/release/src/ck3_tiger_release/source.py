@@ -34,6 +34,7 @@ class Platform:
     exe: str
     archive: Literal["tar.gz", "zip"]
     may_fail: bool
+    rust_target: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,7 @@ PLATFORMS = (
         exe="",
         archive="tar.gz",
         may_fail=False,
+        rust_target="x86_64-unknown-linux-gnu",
     ),
     Platform(
         platform="windows",
@@ -61,14 +63,16 @@ PLATFORMS = (
         exe=".exe",
         archive="zip",
         may_fail=False,
+        rust_target="x86_64-pc-windows-msvc",
     ),
     Platform(
         platform="macos",
         arch="arm64",
-        os="macos-latest",
+        os="macos-15-intel",
         exe="",
         archive="tar.gz",
         may_fail=True,
+        rust_target="aarch64-apple-darwin",
     ),
 )
 
